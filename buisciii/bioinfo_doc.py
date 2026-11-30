@@ -37,6 +37,15 @@ stderr = rich.console.Console(
     force_terminal=buisciii.utils.rich_force_colors(),
 )
 
+email_notes_help = """\
+Email notes formatting tips:
+  - Markdown is supported: **bold**, __bold__, *italic*, _italic_, lists with "- ", etc.
+  - Line breaks are preserved.
+  - To add colors use the format [red]TEXT[/red]. Available colors:
+      [red]...[/red], [green]...[/green], [blue]...[/blue], [yellow]...[/yellow]
+  - Example: This is [green]OK[/green] but this one is [red]not[/red].
+"""
+
 
 def render_email_markdown(notes):
     """
@@ -856,6 +865,7 @@ class BioinfoDoc:
         if buisciii.utils.prompt_yn_question(
             "Do you want to add some delivery notes to the e-mail?", dflt=False
         ):
+            stderr.print(email_notes_help.rstrip(), markup=False)
             if hasattr(self, "provided_txt") and self.provided_txt is not None:
                 if buisciii.utils.prompt_yn_question(
                     f"Do you want to use notes from {self.provided_txt}?", dflt=False
