@@ -1,6 +1,6 @@
 platform: 'illumina'
 protocol: 'metagenomic'
-kraken2_db: '/data/ucct/bi/references/eukaria/homo_sapiens/hg38/UCSC/kraken2/kraken2_human.tar.gz'
+kraken2_db: '/data/ucct/bi/references/refgenie/alias/Homo_sapiens_UCSC_hg38/kraken2/v20200402/kraken2_human.tar.gz'
 variant_caller: 'ivar' 
 consensus_caller: 'bcftools'
 skip_pangolin: true
