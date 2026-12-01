@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Fixed some scripts as reported by flake8 [#782](https://github.com/BU-ISCIII/buisciii-tools/pull/782)
 - Fix Exomiser variants.tsv paths and update exome/genes BED files in wgstrio 03-annotation lablog [#779](https://github.com/BU-ISCIII/buisciii-tools/pull/779)
 - Updated kmerfinder's database path for bacass [#787](https://github.com/BU-ISCIII/buisciii-tools/pull/787)
+- Changed python version for proper execution of pypi deployment action [#791](https://github.com/BU-ISCIII/buisciii-tools/pull/791)
 
 ### Modules
 
