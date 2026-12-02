@@ -32,7 +32,7 @@ nextflow run /data/ucct/bi/pipelines/nf-core-sarek/nf-core-sarek_3.10.0/3_10_0/m
         --input 'samplesheet.csv' \\
         --outdir 01-sarek \\
         --genome GATK.GRCh38 \\
-        --intervals '/data/ucct/bi/references/refgenie/alias/exome_beds/Nextera_flex_for_enrichment_Illumina/v2.5_hg38/hg38_Twist_Bioscience_for_Illumina_Exome_2_5.bed' \\
+        --intervals '/data/ucct/bi/references/refgenie/alias/wgs_wes_bed_files/Nextera_flex_for_enrichment_Illumina/v2.5_hg38/hg38_Twist_Bioscience_for_Illumina_Exome_2_5_Mito.bed' \\
         --igenomes_base '/data/ucct/bi/references/refgenie/alias' \\
         --tools 'haplotypecaller' \\
         -resume
