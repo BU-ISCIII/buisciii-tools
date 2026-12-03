@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Changed python version for proper execution of pypi deployment action [#791](https://github.com/BU-ISCIII/buisciii-tools/pull/791)
 - Updated kraken database path in viralrecon's params files [#792](https://github.com/BU-ISCIII/buisciii-tools/pull/792)
 - Updated bed filepaths in WGS/WES templates [#793](https://github.com/BU-ISCIII/buisciii-tools/pull/793)
+- Updated filepaths for plasmidID's template [#795](https://github.com/BU-ISCIII/buisciii-tools/pull/795)
 
 ### Modules
 
