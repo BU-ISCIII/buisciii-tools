@@ -28,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 - Fixed some scripts as reported by flake8 [#782](https://github.com/BU-ISCIII/buisciii-tools/pull/782)
 - Enhaced bioinfo_doc module to add format to email notes [#788](https://github.com/BU-ISCIII/buisciii-tools/pull/788)
+- Fixed color tone for email notes when running bioinfo_doc [#804](https://github.com/BU-ISCIII/buisciii-tools/pull/804)
 
 #### Implementation
 
