@@ -1075,7 +1075,7 @@ class BioinfoDoc:
                     msg.attach(part)
                 else:
                     stderr.print(
-                        f"[orange]Attachment not found or invalid: '{file_path}'"
+                        f"[yellow]Attachment not found or invalid: '{file_path}'"
                     )
                     log.warning(f"Attachment not found or invalid: '{file_path}'")
 
