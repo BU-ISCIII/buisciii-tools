@@ -42,7 +42,7 @@ Email notes formatting tips:
   - Markdown is supported: **bold**, __bold__, *italic*, _italic_, lists with "- ", etc.
   - Line breaks are preserved.
   - To add colors use the format [red]TEXT[/red]. Available colors:
-      [red]...[/red], [green]...[/green], [blue]...[/blue], [yellow]...[/yellow]
+      [red]...[/red], [green]...[/green], [blue]...[/blue], [orange]...[/orange]
   - Example: This is [green]OK[/green] but this one is [red]not[/red].
 """
 
@@ -52,7 +52,7 @@ def render_email_markdown(notes):
     This function takes a string containing markdown notes
     and converts it into HTML, while also applying custom
     color formatting for specific tags. The supported color
-    tags are [red], [green], [blue], and [yellow].
+    tags are [red], [green], [blue], and [orange].
     """
     html = markdown.markdown(
         escape(notes),
@@ -63,7 +63,7 @@ def render_email_markdown(notes):
         "red": "#c62828",
         "green": "#2e7d32",
         "blue": "#1565c0",
-        "yellow": "#fffb00",
+        "orange": "#d97706",
     }
 
     def replace_color(match):
@@ -72,7 +72,7 @@ def render_email_markdown(notes):
         return f'<span style="color: {color};">{content}</span>'
 
     return re.sub(
-        r"\[(red|green|blue|yellow)\](.*?)\[/\1\]",
+        r"\[(red|green|blue|orange)\](.*?)\[/\1\]",
         replace_color,
         html,
     )
@@ -1075,7 +1075,7 @@ class BioinfoDoc:
                     msg.attach(part)
                 else:
                     stderr.print(
-                        f"[yellow]Attachment not found or invalid: '{file_path}'"
+                        f"[orange]Attachment not found or invalid: '{file_path}'"
                     )
                     log.warning(f"Attachment not found or invalid: '{file_path}'")
 
