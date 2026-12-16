@@ -167,12 +167,15 @@ update_pangolin() {
     log_message "Checking Pangolin container version..."
     url=$(curl -s "https://depot.galaxyproject.org/singularity/")
     latest_version_pangolin=$(echo "$url" | grep -oP 'pangolin:[^"]+' | sort -V | tail -n 1 | awk -F'>' '{print $1}' | sed 's/<\/a//')
+    if [ -z "$latest_version_pangolin" ]; then
+        log_message "Could not determine the latest Pangolin image." blk_red
+        exit 1
+    fi
     log_message "Latest version available of Pangolin:\e[1;38;5;220m $latest_version_pangolin" bold
-
     log_message "Checking if latest version of Pangolin image is already downloaded..."
     if [ -e "/data/ucct/bi/pipelines/singularity-images/$latest_version_pangolin" ]; then
         log_message "File $latest_version_pangolin already downloaded."
-        log_message "Pangolin container is UP TO DATE. \xE2\x9C\x85"
+        log_message "Pangolin container is UP TO DATE. \xE2\x9C\x85\n"
     else
         log_message "Downloading $latest_version_pangolin file..."
         wget -P "/data/ucct/bi/pipelines/singularity-images/" "https://depot.galaxyproject.org/singularity/$latest_version_pangolin"
@@ -180,34 +183,29 @@ update_pangolin() {
             log_message "$latest_version_pangolin file succesfully downloaded." green
         else
             log_message "An error occurred during file downloading." blk_red
+            exit 1
         fi
     fi
 
-    # Updating Pangolin database
-    log_message "Setting datadir for Pangolin database."
-    cd /data/ucct/bi/references/pangolin/
-    if [ -e "./$(date '+%Y%m%d')" ]; then
-        log_message "Directory /data/ucct/bi/references/pangolin/$(date '+%Y%m%d') already exists. Assuming that a BU-ISCIII member previously updated pangolin database today. \xE2\x9C\x85"
-        log_message "$(grep pangolin "${PWD}/$(date '+%Y%m%d')/$(date '+%Y%m%d')_pangolin.log")" green
-        log_message "$(grep constellations "${PWD}/$(date '+%Y%m%d')/$(date '+%Y%m%d')_pangolin.log")" green
+    # Updating Pangolin database in refgenie with the image checked above.
+    log_message "Checking/updating pangolin-data in refgenie..."
+    local pangolin_image="/data/ucct/bi/pipelines/singularity-images/$latest_version_pangolin"
+    local pangolin_datadir="/data/ucct/bi/references/refgenie/alias/pangolin/pangolin-data/latest"
+    if PANGOLIN_IMAGE="$pangolin_image" bash /data/ucct/bi/references/refgenie/update_pangolin/lablog; then
+        log_message "Pangolin database available at $pangolin_datadir." green
     else
-        mkdir "$(date '+%Y%m%d')"
-        echo -e "$(date +'%Y-%m-%d %H:%M:%S') - mkdir $(date '+%Y%m%d')" >> $(date '+%Y%m%d')/command.log
-        echo -e "$(date +'%Y-%m-%d %H:%M:%S') - srun --partition short_idx --output ${PWD}/$(date '+%Y%m%d')/$(date '+%Y%m%d')_pangolin.log singularity run -B ${PWD} /data/ucct/bi/pipelines/singularity-images/$latest_version_pangolin pangolin --update-data --datadir ${PWD}/$(date '+%Y%m%d')/)" >> $(date '+%Y%m%d')/command.log
-        srun --partition short_idx --output ${PWD}/$(date '+%Y%m%d')/$(date '+%Y%m%d')_pangolin.log singularity run -B ${PWD} /data/ucct/bi/pipelines/singularity-images/$latest_version_pangolin pangolin --update-data --datadir ${PWD}/$(date '+%Y%m%d')/
-        if [ $? -eq 0 ]; then
-            log_message "$(grep pangolin "${PWD}/$(date '+%Y%m%d')/$(date '+%Y%m%d')_pangolin.log")" green
-            log_message "$(grep constellations "${PWD}/$(date '+%Y%m%d')/$(date '+%Y%m%d')_pangolin.log")" green
-        else
-            log_message "Error during pangolin database update." blk_red
-        fi
+        log_message "Error during pangolin database update in refgenie." blk_red
+        exit 1
     fi
-    cd -
+    if [ ! -s "$pangolin_datadir/pangolin_data/data/lineageTree.pb" ]; then
+        log_message "Pangolin latest link is missing or incomplete: $pangolin_datadir" blk_red
+        exit 1
+    fi
 
     # Updating config file
     log_message "Updating $CONFIG_FILE file..."
     sed -i "s|pangolin:4.3--pyhdfd78af_2|$latest_version_pangolin|" "$CONFIG_FILE"
-    sed -i "s|--datadir XXXX|--datadir $(ls -dt /data/ucct/bi/references/pangolin/*/ | head -n 1)|" "$CONFIG_FILE"
+    sed -i "s|--datadir XXXX|--datadir $pangolin_datadir|" "$CONFIG_FILE"
     log_message "File $CONFIG_FILE UPDATED."
 
     # Updating params file
@@ -317,7 +315,7 @@ check_references() {
                 log_message "File ${ref}.fasta downloaded in /data/ucct/bi/references/refgenie/data/${digest}/fasta/${ref}." green
                 gzip /data/ucct/bi/references/refgenie/data/${digest}/fasta/${ref}/${ref}.fasta
                 log_message "Building asset for ${ref}.fasta file..."
-                refgenie build ${family}/fasta:${ref} --files fasta=/data/ucct/bi/references/refgenie/data/${digest}/fasta/${ref}/${ref}.fasta.gz -c /data/ucct/bi/references/refgenie/genome_config.yaml -R > ${ref}.fasta_build.log 2>&1
+                refgenie build ${family}/fasta:${ref} --files fasta=/data/ucct/bi/references/refgenie/data/${digest}/fasta/${ref}/${ref}.fasta.gz -c /data/ucct/bi/references/refgenie/genome_config.yaml -R > /data/ucct/bi/references/refgenie/build_logs/${ref}.fasta_build.log 2>&1
                 if grep -q "Created" "${ref}.fasta_build.log"; then
                     log_message "$(grep Created ${ref}.fasta_build.log) $(grep "/data/ucct/bi/references/refgenie/alias/" ${ref}.fasta_build.log)" bold
                     echo -e "${ref}\tfasta\t${family}\t/data/ucct/bi/references/refgenie/alias/${family}/fasta/${ref}/${family}.fa" >> /data/ucct/bi/references/refgenie/alias/references.txt
@@ -338,7 +336,7 @@ check_references() {
                 log_message "File ${ref}.fasta downloaded in /data/ucct/bi/references/refgenie/data/${digest}/fasta/${ref}." green
                 gzip /data/ucct/bi/references/refgenie/data/${digest}/fasta/${ref}/${ref}.fasta
                 log_message "Building asset for ${ref}.fasta file..."
-                refgenie build ${family}/fasta:${ref} --files fasta=/data/ucct/bi/references/refgenie/data/${digest}/fasta/${ref}/${ref}.fasta.gz -c /data/ucct/bi/references/refgenie/genome_config.yaml -R > ${ref}.fasta_build.log 2>&1
+                refgenie build ${family}/fasta:${ref} --files fasta=/data/ucct/bi/references/refgenie/data/${digest}/fasta/${ref}/${ref}.fasta.gz -c /data/ucct/bi/references/refgenie/genome_config.yaml -R > /data/ucct/bi/references/refgenie/build_logs/${ref}.fasta_build.log 2>&1
                 if grep -q "Created" "${ref}.fasta_build.log"; then
                     log_message "$(grep Created ${ref}.fasta_build.log) $(grep "/data/ucct/bi/references/refgenie/alias/" ${ref}.fasta_build.log)" bold
                     echo -e "${ref}\tfasta\t${family}\t/data/ucct/bi/references/refgenie/alias/${family}/fasta/${ref}/${family}.fa" >> /data/ucct/bi/references/refgenie/alias/references.txt
