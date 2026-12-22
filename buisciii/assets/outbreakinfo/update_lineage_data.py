@@ -20,7 +20,11 @@ def get_latest_tag():
     response = requests.get(TAGS_URL, params={"per_page": 100}, timeout=30)
     if response.status_code == 200:
         tags = response.json()
-        versions = [item["name"] for item in tags if re.fullmatch(r"v\d+(?:\.\d+)+", item["name"])]
+        versions = [
+            item["name"]
+            for item in tags
+            if re.fullmatch(r"v\d+(?:\.\d+)+", item["name"])
+        ]
         if versions:
             return max(versions, key=lambda tag: tuple(map(int, tag[1:].split("."))))
     raise Exception("Failed to fetch repository tags.")
@@ -46,8 +50,12 @@ def download_new_version(tag):
     if os.path.islink(current_link):
         current = os.path.basename(os.path.dirname(os.path.realpath(current_link)))
         if re.fullmatch(r"v\d+(?:\.\d+)+", current):
-            if tuple(map(int, tag[1:].split("."))) < tuple(map(int, current[1:].split("."))):
-                raise RuntimeError(f"Refusing to replace newer local tag {current} with {tag}")
+            if tuple(map(int, tag[1:].split("."))) < tuple(
+                map(int, current[1:].split("."))
+            ):
+                raise RuntimeError(
+                    f"Refusing to replace newer local tag {current} with {tag}"
+                )
     clean_version = clean_tag(tag)  # Clean the version to avoid "vv"
     version_dir = os.path.join(BASE_DIR, f"v{clean_version}")  # Version folder
     csv_path = os.path.join(version_dir, f"lineages_v{clean_version}.csv")
@@ -57,8 +65,15 @@ def download_new_version(tag):
         if not (os.path.getsize(csv_path) > 0 and os.path.getsize(excel_path) > 0):
             raise RuntimeError(f"Existing refgenie tag is incomplete: {version_dir}")
         subprocess.run(
-            [REFGENIE, "seek", f"coronaviridae/pango_designations:v{clean_version}", "-c", CONFIG],
-            check=True, stdout=subprocess.DEVNULL,
+            [
+                REFGENIE,
+                "seek",
+                f"coronaviridae/pango_designations:v{clean_version}",
+                "-c",
+                CONFIG,
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
         )
         print(f"⚠️ Version v{clean_version} is already registered in refgenie.")
         update_latest_symlinks(csv_path, excel_path)
@@ -85,13 +100,24 @@ def download_new_version(tag):
         if not (os.path.getsize(csv_path) > 0 and os.path.getsize(excel_path) > 0):
             raise RuntimeError(f"Download is incomplete: {version_dir}")
         subprocess.run(
-            [REFGENIE, "add", f"coronaviridae/pango_designations:v{clean_version}",
-             "-p", os.path.abspath(version_dir), "-s", '{"pango_designations":"."}',
-             "-c", CONFIG], check=True,
+            [
+                REFGENIE,
+                "add",
+                f"coronaviridae/pango_designations:v{clean_version}",
+                "-p",
+                os.path.abspath(version_dir),
+                "-s",
+                '{"pango_designations":"."}',
+                "-c",
+                CONFIG,
+            ],
+            check=True,
         )
         update_latest_symlinks(csv_path, excel_path)
     else:
-        raise RuntimeError(f"Error downloading lineages.csv for {tag}: HTTP {response.status_code}")
+        raise RuntimeError(
+            f"Error downloading lineages.csv for {tag}: HTTP {response.status_code}"
+        )
 
 
 def generate_excel(csv_path, excel_path, version):
@@ -132,7 +158,11 @@ def update_latest_symlinks(latest_csv_path, latest_excel_path):
         (latest_csv_symlink, latest_csv_path),
         (latest_excel_symlink, latest_excel_path),
     ]:
-        alias_target = os.path.join(ALIAS_DIR, os.path.basename(os.path.dirname(target)), os.path.basename(target))
+        alias_target = os.path.join(
+            ALIAS_DIR,
+            os.path.basename(os.path.dirname(target)),
+            os.path.basename(target),
+        )
         if not os.path.isfile(alias_target):
             raise RuntimeError(f"Missing refgenie alias file: {alias_target}")
         if os.path.lexists(symlink) and not os.path.islink(symlink):
