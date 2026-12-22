@@ -1,16 +1,188 @@
 # module load singularity
 
-mkdir logs
+set -euo pipefail
+mkdir -p logs
 scratch_dir=$(echo $PWD | sed 's/\/data\/ucct\/bi\/scratch_tmp/\/scratch/g')
-downloaded_ref=$(find ../../../../REFERENCES/ -type d -name 'ref_db')
 
-# Cartesian product of the two files to avoid double looping
+# Activate the micromamba environment and define some variables.
+export MAMBA_EXE="/data/ucct/bi/pipelines/micromamba/bin/micromamba"
+export MAMBA_ROOT_PREFIX="/data/ucct/bi/pipelines/micromamba"
+eval "$($MAMBA_EXE shell hook --shell bash)"
+micromamba activate refgenie_v0.12.1
+update_ariba_folder=/data/ucct/bi/references/refgenie/update_ariba
+refgenie_root=/data/ucct/bi/references/refgenie
+
+# For MLST analyses, pubMLST will be used by ARIBA, and to do so the latest available version of the database will be downloaded
+# and registered in refgenie. The user will be prompted to select the PubMLST species/schema of interest by indicating a number
+# associated with a specific species within pubMLST, and the alias of the organism in refgenie will also be requested.
+if grep -Fxq pubmlst ../databases.txt; then
+    pubmlst_species=${PUBMLST_SPECIES:-}
+    organism=${REFGENIE_ORGANISM:-}
+    if [[ -z "$pubmlst_species" || -z "$organism" ]]; then
+        [[ -t 0 ]] || { echo "Define PUBMLST_SPECIES and REFGENIE_ORGANISM directly in the terminal." >&2; exit 1; }
+    fi
+
+    if [[ -z "$pubmlst_species" ]]; then
+        species_list=()
+        if species_output=$(srun --chdir $scratch_dir --partition short_idx --cpus-per-task 1 --mem 2G --time 00:10:00 \
+            singularity exec -B /data/ucct/bi/references/ /data/ucct/bi/pipelines/singularity-images/ariba:2.14.7--py310h5140242_0 ariba pubmlstspecies </dev/null); then
+            mapfile -t species_list < <(printf '%s\n' "$species_output" | sed 's/\r$//; /^[[:space:]]*$/d')
+        fi
+
+        if (( ${#species_list[@]} > 0 )); then
+            echo "Available species:"
+            for i in "${!species_list[@]}"; do
+                printf '%4d) %s\n' "$((i + 1))" "${species_list[$i]}"
+            done
+
+            while true; do
+                read -r -p "Number associated with the PubMLST species/schema of your choice: " choice
+                if [[ "$choice" =~ ^[0-9]+$ ]] &&
+                (( 10#$choice >= 1 && 10#$choice <= ${#species_list[@]} )); then
+                    break
+                fi
+                echo "Invalid option! Please enter a number between 1 and ${#species_list[@]}." >&2
+            done
+            pubmlst_species=${species_list[$((10#$choice - 1))]}
+            echo "Selected: $pubmlst_species"
+        else
+            echo "PubMLST could not be consulted; please check the species name before continuing." >&2
+            read -r -p "Exact name of the PubMLST species/schema: " pubmlst_species
+        fi
+    fi
+
+    [[ -n "$organism" ]] || read -r -p "Alias of the organism in refgenie (e.g., brucella_spp). If not sure, please run refgenie list -c $refgenie_root/genome_config.yaml: " organism
+    [[ "$organism" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "Invalid alias: $organism" >&2; exit 1; }
+    refgenie alias get -a "$organism" -c "$refgenie_root/genome_config.yaml" >/dev/null || {
+        echo "The alias $organism does not exist in refgenie." >&2; exit 1;
+    }
+
+    downloaded_ref="$refgenie_root/alias/$organism/mlst/latest/ref_db"
+    if [[ -f "$refgenie_root/alias/$organism/mlst/latest/README" ]] &&
+        ! grep -Fxq "PubMLST species: $pubmlst_species" \
+        "$refgenie_root/alias/$organism/mlst/latest/README"; then
+        echo "The MLST for $organism corresponds to a different PubMLST species/schema." >&2
+        exit 1
+    fi
+fi
+
+# If an update fails, show its log.
+run_update_step() {
+    local phase=$1 database=$2 script=$3 status log_prefix submission job_id
+    shift 3
+    case "$phase" in
+        download) log_prefix=descarga ;;
+        register) log_prefix=registro ;;
+        latest) log_prefix=latest ;;
+    esac
+    if submission=$(sbatch --wait --job-name="${log_prefix}_${database}" "$script" "$@" 2>&1); then
+        printf '%s\n' "$submission"
+        return 0
+    else
+        status=$?
+        printf '%s\n' "$submission" >&2
+        echo "ERROR: $phase failed for $database (exit code $status)." >&2
+        if [[ "$submission" =~ Submitted[[:space:]]batch[[:space:]]job[[:space:]]([0-9]+) ]]; then
+            job_id=${BASH_REMATCH[1]}
+            echo "Check $update_ariba_folder/logs/${log_prefix}_${database}_${job_id}.log" >&2
+        else
+            echo "Slurm did not report a job ID; no job log may have been created." >&2
+        fi
+        return "$status"
+    fi
+}
+failed_updates=()
+
+# For the rest of databases listed in databases.txt, the auxiliar script from refgenie/update_ariba will be used to
+# download and store the latest available version of each database, for its usage when running ARIBA.
+bash "$update_ariba_folder/lablog"
+while IFS= read -r database || [[ -n "$database" ]]; do
+    [[ -z "$database" || "$database" == \#* ]] && continue
+    update_failed=0
+
+    case "$database" in
+        pubmlst)
+            echo "Checking PubMLST for $pubmlst_species and comparing it with $organism/mlst/latest."
+            if run_update_step download pubmlst "$update_ariba_folder/_01_download_ariba.sh" pubmlst "$pubmlst_species" "$organism" &&
+               run_update_step register pubmlst "$update_ariba_folder/_02_register_refgenie.sh" pubmlst "$pubmlst_species" "$organism" &&
+               run_update_step latest pubmlst "$update_ariba_folder/_03_update_latest.sh" pubmlst "$organism"; then
+                echo "PubMLST: $pubmlst_species -> $downloaded_ref"
+            else
+                failed_updates+=(pubmlst)
+                update_failed=1
+            fi
+            ;;
+        card|plasmidfinder|vfdb_full)
+            echo "Checking for updates of $database."
+            if run_update_step download "$database" "$update_ariba_folder/_01_download_ariba.sh" "$database" &&
+               run_update_step register "$database" "$update_ariba_folder/_02_register_refgenie.sh" "$database" &&
+               run_update_step latest "$database" "$update_ariba_folder/_03_update_latest.sh" "$database"; then
+                echo "$database: latest at $refgenie_root/alias/ariba/$database/latest -> $(readlink -f "$refgenie_root/alias/ariba/$database/latest")"
+            else
+                failed_updates+=("$database")
+                update_failed=1
+            fi
+            ;;
+        *)
+            echo "Unsupported ARIBA database in ../databases.txt: $database" >&2
+            exit 1
+            ;;
+    esac
+
+    # If an update fails, the user is asked to decide whether to continue with the updates or to stop the process.
+    if (( update_failed )); then
+        if ! read -r -p "Update of $database failed. Continue with the remaining databases? [y/N]: " answer </dev/tty; then
+            echo "No interactive answer available; stopping after $database failed." >&2
+            exit 1
+        fi
+        case "$answer" in
+            y|Y|yes|YES|Yes) echo "Continuing, $database was not updated." ;;
+            *) echo "Stopped after $database failed." >&2; exit 1 ;;
+        esac
+    fi
+done < ../databases.txt
+
+if (( ${#failed_updates[@]} > 0 )); then
+    printf 'Updates failed for: %s\n' "${failed_updates[*]}" >&2
+    echo "Checking that an existing latest database is available for analysis." >&2
+fi
+
+# Prepare the references for ARIBA and create a TSV file with the database, refgenie asset, and prepared reference path, for reproducibility purposes.
+declare -A prepared_refs
+printf 'database\trefgenie_asset\tprepared_reference\n' > ariba_references.tsv
+while IFS= read -r database || [[ -n "$database" ]]; do
+    [[ -z "$database" || "$database" == \#* ]] && continue
+    if [[ "$database" == pubmlst ]]; then
+        prepared="$downloaded_ref"
+        asset="$organism/mlst"
+    else
+        prepared="$refgenie_root/alias/ariba/$database/latest/out.$database.prepareref"
+        asset="ariba/$database"
+    fi
+    resolved=$(readlink -f "$prepared")
+    [[ -s "$resolved/02.cdhit.clusters.tsv" ]] || {
+        echo "ERROR: no usable latest database for $database at $prepared." >&2
+        exit 1
+    }
+    tag=$(basename "$(dirname "$resolved")")
+    alias_reference="$refgenie_root/alias/$asset/$tag/${prepared##*/}"
+    prepared_refs["$database"]="$alias_reference"
+    printf '%s\t%s:%s\t%s\n' "$database" "$asset" "$tag" "$resolved" >> ariba_references.tsv
+done < ../databases.txt
+
+# Cartesian product of the two files to avoid double looping.
 join -j 2 ../../samples_id.txt ../databases.txt | sed 's/^ //g' > sample_database.txt
 
 # col 1 (arr[0]): sample
 # col 2 (arr[1]): database
-cat sample_database.txt | grep -v 'pubmlst' | while read in; do arr=($in); echo "mkdir -p ${arr[0]}; srun --chdir $scratch_dir --output logs/ARIBA_${arr[0]}_${arr[1]}.%j.log --job-name ARIBA_${arr[0]}_${arr[1]} --cpus-per-task 5 --mem 5G --partition short_idx --time 02:00:00 singularity exec -B ${scratch_dir}/../../../../ -B /data/ucct/bi/references/ariba/ /data/ucct/bi/pipelines/singularity-images/ariba:2.14.6--py39heaaa4ec_6 ariba run /data/ucct/bi/references/ariba/latest/${arr[1]}/out.${arr[1]}.prepareref ${scratch_dir}/../../01-preprocessing/${arr[0]}/${arr[0]}_R1_filtered.fastq.gz ${scratch_dir}/../../01-preprocessing/${arr[0]}/${arr[0]}_R2_filtered.fastq.gz ${scratch_dir}/${arr[0]}/out_${arr[1]}_${arr[0]}_run &"; done > _01_ariba.sh
+awk '$2 != "pubmlst"' sample_database.txt | while read in; do arr=($in); reference=${prepared_refs[${arr[1]}]}; echo "mkdir -p ${arr[0]}; srun --chdir $scratch_dir --output logs/ARIBA_${arr[0]}_${arr[1]}.%j.log --job-name ARIBA_${arr[0]}_${arr[1]} --cpus-per-task 5 --mem 5G --partition short_idx --time 02:00:00 singularity exec -B ${scratch_dir}/../../../../ -B /data/ucct/bi/references/ /data/ucct/bi/pipelines/singularity-images/ariba:2.14.7--py310h5140242_0 ariba run ${reference} ${scratch_dir}/../../01-preprocessing/${arr[0]}/${arr[0]}_R1_filtered.fastq.gz ${scratch_dir}/../../01-preprocessing/${arr[0]}/${arr[0]}_R2_filtered.fastq.gz ${scratch_dir}/${arr[0]}/out_${arr[1]}_${arr[0]}_run &"; done > _01_ariba.sh
 
-cat ../../../samples_id.txt | while read in; do echo "mkdir -p $in; srun --chdir $scratch_dir --output logs/ARIBA_${in}_pubmlst.%j.log --job-name ARIBA_${in}_pubmlst --cpus-per-task 5 --mem 5G --partition short_idx --time 02:00:00 singularity exec -B ${scratch_dir}/../../../../ /data/ucct/bi/pipelines/singularity-images/ariba:2.14.6--py39heaaa4ec_6 ariba run ${scratch_dir}/${downloaded_ref} ${scratch_dir}/../../01-preprocessing/${in}/${in}_R1_filtered.fastq.gz ${scratch_dir}/../../01-preprocessing/${in}/${in}_R2_filtered.fastq.gz ${scratch_dir}/${in}/out_pubmlst_${in}_run &"; done >> _01_ariba.sh
+if grep -Fxq pubmlst ../databases.txt; then
+    cat ../../samples_id.txt | while read in; do echo "mkdir -p $in; srun --chdir $scratch_dir --output logs/ARIBA_${in}_pubmlst.%j.log --job-name ARIBA_${in}_pubmlst --cpus-per-task 5 --mem 5G --partition short_idx --time 02:00:00 singularity exec -B ${scratch_dir}/../../../../ -B /data/ucct/bi/references/ /data/ucct/bi/pipelines/singularity-images/ariba:2.14.7--py310h5140242_0 ariba run ${prepared_refs[pubmlst]} ${scratch_dir}/../../01-preprocessing/${in}/${in}_R1_filtered.fastq.gz ${scratch_dir}/../../01-preprocessing/${in}/${in}_R2_filtered.fastq.gz ${scratch_dir}/${in}/out_pubmlst_${in}_run &"; done >> _01_ariba.sh
+fi
+echo "wait" >> _01_ariba.sh
+
+echo "_01_ariba.sh is ready to be launched: bash _01_ariba.sh"
+echo "Reference versions used by _01_ariba.sh: ariba_references.tsv"
 
 cat sample_database.txt | while read in; do arr=($in); echo "mv ${arr[0]}/out_${arr[1]}_${arr[0]}_run/report.tsv ${arr[0]}/out_${arr[1]}_${arr[0]}_run/${arr[0]}_${arr[1]}_report.tsv"; done > _02_fix_tsvreport.sh
