@@ -11,6 +11,18 @@ HEADER="run\tuser\thost\tVirussequence\tsample\ttotalreads\treadshostR1\treadsho
 # Print header to output file
 echo -e $HEADER > mapping_illumina_$(date '+%Y%m%d').tab
 
+# Read the Pangolin database used by this analysis from its Nextflow config.
+config_file=$(ls -t ../../DOC/*viralrecon.config 2>/dev/null | head -n 1)
+pangolin_datadir=$(sed -nE "s/.*ext\.args[[:space:]]*=[[:space:]]*['\"]--datadir[[:space:]]+([^ '\"]+).*/\1/p" "$config_file" | head -n 1)
+lineage_assignment_database_version="NA"
+if [[ -n "$pangolin_datadir" ]]; then
+    metadata=("${pangolin_datadir%/}"/pangolin_data-*.dist-info/METADATA)
+    if [[ -f "${metadata[0]}" ]]; then
+        lineage_assignment_database_version=$(sed -n 's/^Version: //p' "${metadata[0]}" | head -n 1)
+    fi
+fi
+[[ -n "$lineage_assignment_database_version" ]] || lineage_assignment_database_version="NA"
+
 # Loop through sample list and extract relevant data
 cat samples_ref.txt | while read in
 do
@@ -69,9 +81,7 @@ do
     else
         clade_assignment_software_database_version="NA"
     fi
-    lineage_assignment_date_raw=$(cat $(ls -t ../../DOC/*viralrecon.config | head -n 1) | grep -A1 "pangolin" | grep "datadir" | sed -E 's/.*\/([0-9]{8})\/.*/\1/')
-    lineage_assignment_date=$(echo $lineage_assignment_date_raw | sed 's/\(....\)\(..\)\(..\)/\1-\2-\3/')
-    lineage_assignment_database_version=$(cat /data/ucct/bi/references/pangolin/$lineage_assignment_date_raw/*_pangolin.log | grep -oP 'pangolin-data updated to \K[^ ]+')
+    lineage_assignment_date=$analysis_date
 
     # Only update pangolin CSV if the folder exists
     pangolin_dir=$(echo "${arr[1]}"*/variants/ivar/consensus/bcftools/pangolin)

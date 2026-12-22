@@ -1,4 +1,4 @@
-fasta: '/data/ucct/bi/references/fungi/Candida_tropicalis/GCF_000006335.3_ASM633v3_genomic.fna'
-gtf: '/data/ucct/bi/references/fungi/Candida_tropicalis/GCF_000006335.3_ASM633v3_genomic.gff'
-star_index: '/data/ucct/bi/references/fungi/Candida_tropicalis/star_V2.7.10a'
-salmon_index: '/data/ucct/bi/references/fungi/Candida_tropicalis/salmon_v1.9.0'
+fasta: '/data/ucct/bi/references/refgenie/alias/candida_tropicalis/fasta/v20230112/GCF_000006335.3_ASM633v3_genomic.fna'
+gtf: '/data/ucct/bi/references/refgenie/alias/candida_tropicalis/gtf/v20230112/GCF_000006335.3_ASM633v3_genomic.gtf'
+star_index: '/data/ucct/bi/references/refgenie/alias/candida_tropicalis/star_index/v20230119'
+salmon_index: '/data/ucct/bi/references/refgenie/alias/candida_tropicalis/salmon_index/v20230119'

@@ -1,42 +1,85 @@
 #!/bin/bash
-
+set -euo pipefail
 scratch_dir=$(echo $PWD)
+mkdir -p logs
 
-# micromamba activate outbreakinfo
-
+# Activate the outbreakinfo environment before running _00 or _01.
 echo "python3 update_lineage_data.py" > _00_update_lineage_data.sh
 
-echo "Rscript get_mutations_outbreak_info.R --lineage_list ./lineages_data/latest.xlsx --output_folder /data/ucct/bi/references/outbreakinfo" > _01_get_mutations_outbreakinfo.sh
-echo "srun --partition short_idx --time 2:00:00 --chdir ${scratch_dir} --output logs/GETLDM.log --job-name GETLDM bash ./_01_get_mutations_outbreakinfo.sh &" > _01_run_get_mutations_outbreakinfo.sh
-
-cat <<EOF > _02_version_mutations.sh
+# Script to get the mutations from outbreak.info using the latest Pango Excel file.
+cat <<'EOF' > _01_get_mutations_outbreakinfo.sh
 #!/bin/bash
+set -euo pipefail
+PANGO=/data/ucct/bi/references/refgenie/alias/coronaviridae/pango_designations
+EXCEL=$(readlink -f "$PANGO/latest.xlsx")
+VERSION=$(basename "$(dirname "$EXCEL")")
+[[ -s "$EXCEL" && "$VERSION" == v* ]] || { echo "Missing Pango Excel: $EXCEL" >&2; exit 1; }
+Rscript get_mutations_outbreak_info.R --lineage_list "$EXCEL" --output_folder "$PWD"
+OUTPUT_CSV="$PWD/$(date +%Y%m%d)_mutaciones_definitorias_linaje.csv"
+[[ -s "$OUTPUT_CSV" ]] || { echo "Missing generated CSV: $OUTPUT_CSV" >&2; exit 1; }
+printf '%s\t%s\n' "$VERSION" "$OUTPUT_CSV" > .last_outbreakinfo_mutations.tsv
+EOF
 
-BASE_DIR="lineages_data"
-DATE=$(date +%Y%m%d)  # Format YYYYMMDD
-OUTPUT_CSV="${DATE}_defining_lineage_mutations.csv"
+echo "srun --partition short_idx --time 2:00:00 --chdir ${scratch_dir} --output logs/GETLDM.%j.log --job-name GETLDM bash ./_01_get_mutations_outbreakinfo.sh &" > _01_run_get_mutations_outbreakinfo.sh
 
-# Get the current Pango-Designation version from latest.csv
-LATEST_VERSION=$(readlink -f "$BASE_DIR/latest.csv" | awk -F'/' '{print $(NF-1)}')
-VERSION_DIR="$BASE_DIR/$LATEST_VERSION"
+# Script to save the generated CSV to refgenie and create an alias for it.
+cat <<'EOF' > _02_version_mutations.sh
+#!/bin/bash
+set -euo pipefail
 
-# Verify that the mutation file exists in the current directory
-if [[ -f "$OUTPUT_CSV" ]]; then
-    echo "✅ Mutation file found: $OUTPUT_CSV"
+# Activate the micromamba environment and define some variables.
+export MAMBA_EXE="/data/ucct/bi/pipelines/micromamba/bin/micromamba"
+export MAMBA_ROOT_PREFIX="/data/ucct/bi/pipelines/micromamba"
+eval "$($MAMBA_EXE shell hook --shell bash)"
+micromamba activate refgenie_v0.12.1
 
-    ABSOLUTE_CSV_PATH="$(readlink -f "$OUTPUT_CSV")"
+ROOT=/data/ucct/bi/references/refgenie
+CONFIG="$ROOT/genome_config.yaml"
+ALIAS_DIR="$ROOT/alias/coronaviridae/outbreakinfo_mutations"
 
-    # Move the file to the version directory
-    mv "$ABSOLUTE_CSV_PATH" "$VERSION_DIR/"
-    echo "📂 File moved to: $VERSION_DIR/$OUTPUT_CSV"
+[[ -s .last_outbreakinfo_mutations.tsv ]] || {
+    echo "Please run _01_run_get_mutations_outbreakinfo.sh before running this script" >&2; exit 1;
+}
+IFS=$'\t' read -r VERSION OUTPUT_CSV < .last_outbreakinfo_mutations.tsv
+[[ "$VERSION" == v* && -s "$OUTPUT_CSV" ]] || { echo "Missing version or CSV: $OUTPUT_CSV" >&2; exit 1; }
+DIGEST=$(refgenie alias get -a coronaviridae -c "$CONFIG")
+DATA_DIR="$ROOT/data/$DIGEST/outbreakinfo_mutations/$VERSION"
+FILENAME=$(basename "$OUTPUT_CSV")
 
-    # Create or update the symbolic link to the latest CSV file
-    ln -sf "$VERSION_DIR/$OUTPUT_CSV" "$BASE_DIR/latest_mutations.csv"
-    echo "🔗 Symbolic link updated: $BASE_DIR/latest_mutations.csv -> $VERSION_DIR/$OUTPUT_CSV"
-
+if [[ -d "$DATA_DIR" ]]; then
+    if [[ -e "$DATA_DIR/$FILENAME" ]]; then
+        cmp -s "$OUTPUT_CSV" "$DATA_DIR/$FILENAME" || {
+            echo "The existing file $DATA_DIR/$FILENAME has different content." >&2; exit 1;
+        }
+    else
+        cp "$OUTPUT_CSV" "$DATA_DIR/$FILENAME"
+    fi
 else
-    echo "❌ ERROR: Mutation file ($OUTPUT_CSV) not found. Make sure to run _01_ first."
-    exit 1
+    mkdir -p "$DATA_DIR"
+    cp "$OUTPUT_CSV" "$DATA_DIR/$FILENAME"
 fi
 
+if refgenie seek "coronaviridae/outbreakinfo_mutations:$VERSION" -c "$CONFIG" >/dev/null 2>&1; then
+    refgenie add -f "coronaviridae/outbreakinfo_mutations:$VERSION" -p "$DATA_DIR" \
+        -s '{"outbreakinfo_mutations":"."}' -c "$CONFIG"
+else
+    refgenie add "coronaviridae/outbreakinfo_mutations:$VERSION" -p "$DATA_DIR" \
+        -s '{"outbreakinfo_mutations":"."}' -c "$CONFIG"
+fi
+mkdir -p "$ALIAS_DIR/$VERSION"
+if [[ ! -e "$ALIAS_DIR/$VERSION/$FILENAME" ]]; then
+    ln -sfr "$DATA_DIR/$FILENAME" "$ALIAS_DIR/$VERSION/$FILENAME"
+fi
+[[ -s "$ALIAS_DIR/$VERSION/$FILENAME" ]] || {
+    echo "Refgenie alias file missing: $ALIAS_DIR/$VERSION/$FILENAME" >&2; exit 1;
+}
+ln -sfn "$VERSION/$FILENAME" "$ALIAS_DIR/latest_mutations.csv"
+cmp -s "$OUTPUT_CSV" "$ALIAS_DIR/latest_mutations.csv" || {
+    echo "The registered CSV differs from $OUTPUT_CSV; keeping the working copy." >&2; exit 1;
+}
+rm -- "$OUTPUT_CSV" .last_outbreakinfo_mutations.tsv
+echo "Registered outbreakinfo_mutations:$VERSION; latest_mutations.csv -> $VERSION/$FILENAME"
 EOF
+
+chmod +x _00_update_lineage_data.sh _01_get_mutations_outbreakinfo.sh \
+    _01_run_get_mutations_outbreakinfo.sh _02_version_mutations.sh

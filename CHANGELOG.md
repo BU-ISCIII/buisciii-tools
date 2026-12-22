@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Updated filepaths for plasmidID's template [#795](https://github.com/BU-ISCIII/buisciii-tools/pull/795)
 - Updated chewbbaca's template to bind to the references folder [#796](https://github.com/BU-ISCIII/buisciii-tools/pull/796)
 - Added ma.luaces in sftp_user.json [#806](https://github.com/BU-ISCIII/buisciii-tools/pull/806)
+- Updated several scripts and templates to use refgenie based paths for their references [#812](https://github.com/BU-ISCIII/buisciii-tools/pull/812)
 
 ### Modules
 

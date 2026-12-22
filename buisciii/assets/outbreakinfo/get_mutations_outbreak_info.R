@@ -1,3 +1,7 @@
+# micromamba activate R_4.5.3
+
+# .libPaths("/home/abernabeu/tests/test_RELECOV_20241017_RLV_20241015_PANEL01_icasas_C/20241017_ANALYSIS01_AMPLICONS_HUMAN/LDMutations/20241205_variants/R_library")
+
 library(outbreakinfo)
 library(optparse)
 library(readxl)
@@ -14,8 +18,8 @@ options(browser = "xdg-open")
 ################################################
 ################################################
 
-source("/data/ucct/bi/references/outbreakinfo/setAuthToken.R")
-source("/data/ucct/bi/references/outbreakinfo/getAuthToken.R")
+source("/data/ucct/bi/references/refgenie/update_outbreakinfo/setAuthToken.R")
+source("/data/ucct/bi/references/refgenie/update_outbreakinfo/getAuthToken.R")
 
 manageAuthToken <- function() {
     token <- getAuthToken()
@@ -106,5 +110,5 @@ if (length(missing) > 0) {
   cat("There are some missing lineages in the table: ") + cat(missing, sep = ", ")+cat("\n")
 }
 
-cat("Excel of defining mutations generated as:", table_name)
+cat("Excel of defining mutations generated as:", table_name, "\n")
 save.image()

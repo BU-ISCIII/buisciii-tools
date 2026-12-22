@@ -14,9 +14,7 @@ input_directory_pattern = (
     "./*_viralrecon_mapping/variants/ivar/consensus/bcftools/nextclade"
 )
 output_directory_pattern = "./*_viralrecon_mapping"
-lineage_csv_outbreak_pattern = (
-    "/data/ucct/bi/references/outbreakinfo/lineages_data/latest_mutations.csv"
-)
+lineage_csv_outbreak_pattern = "/data/ucct/bi/references/refgenie/alias/coronaviridae/outbreakinfo_mutations/latest_mutations.csv"
 
 # Locate directories and files matching the specified patterns
 input_directories = glob.glob(input_directory_pattern)
