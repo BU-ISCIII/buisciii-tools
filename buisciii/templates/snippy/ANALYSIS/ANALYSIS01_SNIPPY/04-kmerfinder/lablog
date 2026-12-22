@@ -15,14 +15,14 @@ srun --chdir ${scratch_dir} \\
      --output logs/KMERFINDER.@@.%j.log \\
      --partition short_idx \\
      --cpus-per-task 5 \\
-     singularity exec -B ${scratch_dir}/../../../ -B /data/ucct/bi/references/kmerfinder/latest/bacteria/ \\
+     singularity exec -B ${scratch_dir}/../../../ -B /data/ucct/bi/references/ \\
      /data/ucct/bi/pipelines/singularity-images/depot.galaxyproject.org-singularity-kmerfinder-3.0.2--hdfd78af_0.img \\
      kmerfinder.py \\
          --infile ${scratch_dir}/../02-preprocessing/@@/@@_R1_filtered.fastq.gz \\
                   ${scratch_dir}/../02-preprocessing/@@/@@_R2_filtered.fastq.gz \\
          --output_folder ./@@ \\
-         --db_path \"/data/ucct/bi/references/kmerfinder/latest/bacteria/bacteria.ATG\" \\
-         --tax \"/data/ucct/bi/references/kmerfinder/latest/bacteria/bacteria.tax\" \\
+         --db_path \"/data/ucct/bi/references/refgenie/alias/kmerfinder/bacteria/latest/bacteria.ATG\" \\
+         --tax \"/data/ucct/bi/references/refgenie/alias/kmerfinder/bacteria/latest/bacteria.tax\" \\
          --extended_output \\
 &" > _01_kmerfinder.sh
 
